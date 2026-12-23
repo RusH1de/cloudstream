@@ -20,6 +20,16 @@ actual object Log {
         Thread(r, "desktop-log-writer").apply { isDaemon = true }
     }
 
+    init {
+        // Flush antrean log saat proses ditutup/dibunuh (Task Manager).
+        Runtime.getRuntime().addShutdownHook(Thread {
+            try {
+                executor.shutdown()
+                executor.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: Exception) {}
+        })
+    }
+
     private fun logsDir(): File {
         val localAppData = System.getenv("LOCALAPPDATA")
         val base = if (!localAppData.isNullOrBlank()) File(localAppData)
