@@ -8,12 +8,25 @@ import java.util.concurrent.ConcurrentHashMap
  * (enkripsi DPAPI tunda tahap 3). Kunci domain|nama, nilai "value|expiresEpochMs|path".
  * Jar ini fondasi; pemasangan ke client nicehttp + cookie Cloudflare WebView2 = 2f.
  */
-class DesktopCookieStore(private val file: File) {
+internal class DesktopCookieStore(private val file: File) {
 
     data class Entry(val domain: String, val name: String, val value: String,
                      val expiresEpochMs: Long, val path: String)
 
     private val cookies = ConcurrentHashMap<String, Entry>()
+    // Single-writer: saveFromResponse jalan di network thread, anti race antar request.
+    private val writer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "desktop-cookie-writer").apply { isDaemon = true }
+    }
+    @Volatile private var pending: java.util.concurrent.ScheduledFuture<*>? = null
+
+    /** Antri simpan async debounce 200ms; dipanggil tiap perubahan cookie,
+     * termasuk saat request gagal/exception — sesi Cloudflare tidak hilang. */
+    @Synchronized
+    fun flushSoon() {
+        pending?.cancel(false)
+        pending = writer.schedule({ save() }, 200, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
 
     init { load() }
 
@@ -21,7 +34,7 @@ class DesktopCookieStore(private val file: File) {
 
     fun put(domain: String, name: String, value: String, expiresEpochMs: Long = 0L, path: String = "/") {
         cookies[key(domain, name)] = Entry(domain, name, value, expiresEpochMs, path)
-        save()
+        flushSoon()
     }
 
     fun get(domain: String): List<Entry> {
@@ -32,7 +45,7 @@ class DesktopCookieStore(private val file: File) {
         }
     }
 
-    fun clear() { cookies.clear(); save() }
+    fun clear() { cookies.clear(); flushSoon() }
 
     private fun load() {
         try {
@@ -67,7 +80,23 @@ class DesktopCookieStore(private val file: File) {
             sb.append("}\n")
             val tmp = File(file.path + ".tmp")
             tmp.writeText(sb.toString())
-            if (!tmp.renameTo(file)) { tmp.copyTo(file, overwrite = true); tmp.delete() }
+            var moved = false
+            repeat(3) { attempt ->
+                if (!moved) {
+                    try {
+                        java.nio.file.Files.move(tmp.toPath(), file.toPath(),
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        moved = true
+                    } catch (_: Exception) { if (attempt < 2) Thread.sleep(50) }
+                }
+            }
+            if (!moved) {
+                try {
+                    java.nio.file.Files.move(tmp.toPath(), file.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: Exception) { tmp.copyTo(file, overwrite = true); tmp.delete() }
+            }
         } catch (_: Exception) { /* gagal tulis cookie tidak menjatuhkan aplikasi */ }
     }
 
