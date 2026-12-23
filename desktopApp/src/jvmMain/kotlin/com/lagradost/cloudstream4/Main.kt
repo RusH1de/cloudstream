@@ -30,7 +30,14 @@ fun main() {
     // 2b: pastikan folder prefs/cookie + logs terbentuk sejak start.
     AppPaths.roamingDir.mkdirs()
     AppPaths.logsDir.mkdirs()
-    Log.i("Desktop", "CloudStream desktop start")
+    AppPaths.cacheDir.mkdirs()
+    Log.i(
+        "Desktop",
+        "CloudStream desktop start version=1.0.2 dataDir=" + AppPaths.roamingDir.absolutePath +
+            " logsDir=" + AppPaths.logsDir.absolutePath +
+            " appdataEnv=" + (System.getenv("APPDATA") ?: "<null>") +
+            " localAppdataEnv=" + (System.getenv("LOCALAPPDATA") ?: "<null>")
+    )
     application {
     Window(
         onCloseRequest = {
