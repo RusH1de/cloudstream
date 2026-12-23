@@ -50,7 +50,7 @@ internal class DesktopCookieStore(private val file: File) {
     private fun load() {
         try {
             if (!file.exists()) return
-            val regex = Regex("\"((?:\\.|[^\"\\])*)\"\s*:\s*\"((?:\\.|[^\"\\])*)\"")
+            val regex = Regex("\"((?:\\.|[^\"\\])*)\"\\s*:\\s*\"((?:\\.|[^\"\\])*)\"")
             val now = System.currentTimeMillis()
             regex.findAll(file.readText()).forEach { m ->
                 val k = unescape(m.groupValues[1]); val v = unescape(m.groupValues[2])
