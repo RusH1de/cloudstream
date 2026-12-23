@@ -15,3 +15,9 @@ actual fun rememberAppSettings(): AppSettings {
 fun flushDesktopPreferences() {
     desktopPreferenceStore.flush()
 }
+
+/** Dipanggil eksplisit dari main() supaya store pasti ter-instantiate
+ *  dan preferences.json terbentuk sejak start, bukan nunggu toggle. */
+fun initDesktopPreferences() {
+    desktopPreferenceStore.ensureFileAndLogStartup(settings.ui.showClock.key())
+}

@@ -6,10 +6,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.lagradost.cloudstream4.compose.BlackButton
@@ -33,11 +32,12 @@ fun main() {
     AppPaths.cacheDir.mkdirs()
     Log.i(
         "Desktop",
-        "CloudStream desktop start version=1.0.3 dataDir=" + AppPaths.roamingDir.absolutePath +
+        "CloudStream desktop start version=1.0.4 dataDir=" + AppPaths.roamingDir.absolutePath +
             " logsDir=" + AppPaths.logsDir.absolutePath +
             " appdataEnv=" + (System.getenv("APPDATA") ?: "<null>") +
             " localAppdataEnv=" + (System.getenv("LOCALAPPDATA") ?: "<null>")
     )
+    initDesktopPreferences()
     application {
     Window(
         onCloseRequest = {
@@ -68,21 +68,21 @@ fun main() {
                         // remember lokal: nilai bertahan sesudah restart.
                         val settings = rememberAppSettings()
                         val togglePref = settings.ui.showClock
-                        var checked by remember { mutableStateOf(togglePref.get()) }
-                        // Diagnostik 2b: nilai terbaca pas startup (metadata saja).
-                        remember { Log.i("Desktop", "toggle startup value=" + checked); true }
+                        // Tanpa state lokal terpisah: UI membaca langsung
+                        // dari store lewat changes(), handler menulis
+                        // langsung ke store.
+                        val checked by togglePref.changes().collectAsState(initial = togglePref.get())
+                        remember { Log.i("Desktop", "toggle startup read key='" + togglePref.key() + "' value=" + togglePref.get()); true }
                         SwitchPreferenceWidget(
                             title = "hello", subtitle = "world", icon = painterResource(
                                 Res.drawable.preview
                             ),
                             checked = checked,
                             onCheckedChanged = {
-                                checked = it
+                                // Langsung store.set (tulis sinkron di
+                                // dalam set), bukan nunggu recomposition.
                                 togglePref.set(it)
-                                // Tulis sinkron sekarang, jangan andalkan
-                                // debounce/flush tutup: bukti di disk seketika.
-                                flushDesktopPreferences()
-                                Log.i("Desktop", "toggle written value=" + it)
+                                Log.i("Desktop", "toggle written key='" + togglePref.key() + "' value=" + it)
                             }
                         )
                     }

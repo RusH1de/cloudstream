@@ -52,14 +52,13 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
         save()
     }
 
+    // 2b: tulis langsung sinkron, tanpa debounce. Data preference kecil;
+    // debounce bikin nilai hilang kalau proses mati cepat di Windows.
     @Synchronized
-    private fun scheduleSave() {
-        pending?.cancel(false)
-        pending = writer.schedule({ save() }, 300, TimeUnit.MILLISECONDS)
-    }
+    private fun scheduleSave() { save() }
 
-    private fun save() {
-        try {
+    private fun save(): Boolean {
+        return try {
             file.parentFile?.mkdirs()
             val sb = StringBuilder("{\n")
             val entries = values.entries.sortedBy { it.key }
@@ -72,10 +71,20 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
             val tmp = File(file.path + ".tmp")
             tmp.writeText(sb.toString())
             atomicReplace(tmp, file)
+            true
         } catch (e: Exception) {
             // Jangan diam: gagal tulis harus kelihatan di log (metadata saja).
-            try { com.lagradost.api.Log.e("DesktopPrefs", "save failed: " + e.javaClass.simpleName) } catch (_: Exception) {}
+            try { com.lagradost.api.Log.e("DesktopPrefs", "save failed path=" + file.absolutePath + " error=" + e.javaClass.simpleName + ": " + e.message) } catch (_: Exception) {}
+            false
         }
+    }
+
+    /** Bukti file terbentuk sejak start + log key persis yang dibaca. */
+    @Synchronized
+    fun ensureFileAndLogStartup(key: String) {
+        val existed = file.exists()
+        if (!existed) save()
+        try { com.lagradost.api.Log.i("DesktopPrefs", "startup read key='" + key + "' value=" + values[key] + " path=" + file.absolutePath + " existed=" + existed + " existsNow=" + file.exists()) } catch (_: Exception) {}
     }
 
     private fun flowFor(key: String): MutableStateFlow<String?> =
@@ -103,7 +112,8 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
             val encoded = encode(value)
             values[key] = encoded
             flowFor(key).value = encoded
-            scheduleSave()
+            val ok = synchronized(this@DesktopPreferenceStore) { save() }
+            try { com.lagradost.api.Log.i("DesktopPrefs", "set key='" + key + "' value=" + value + " path=" + file.absolutePath + " success=" + ok) } catch (_: Exception) {}
         }
     }
 
