@@ -3,7 +3,6 @@ package com.lagradost.cloudstream4
 import com.mihon.common.preference.PreferenceData
 import com.mihon.common.preference.PreferenceStore
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,17 +85,7 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
                 flowFor(key).collect { emit(get()) }
             }
         override fun stateIn(scope: CoroutineScope): StateFlow<T> {
-            val state = MutableStateFlow(get())
-            kotlinx.coroutines.CoroutineScope(scope.coroutineContext).let { sc ->
-                sc.launchCollect(state)
-            }
-            return state
-        }
-
-        private fun CoroutineScope.launchCollect(state: MutableStateFlow<T>) {
-            launch {
-                flowFor(key).collect { state.value = get() }
-            }
+            return changes().stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, get())
         }
         override fun set(value: T) {
             val encoded = encode(value)
