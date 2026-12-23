@@ -48,7 +48,7 @@ actual object Log {
                     file = File(dir, "app-$today-1.log")
                 }
                 val line = "${LocalDateTime.now().format(tsFormat)} $level $tag: $message\n"
-                file.appendText(line)
+                file.appendText(line, Charsets.UTF_8)
                 // Rotasi: simpan 7 file terbaru.
                 dir.listFiles { f -> f.name.startsWith("app-") && f.name.endsWith(".log") }
                     ?.sortedByDescending { it.lastModified() }

@@ -32,7 +32,8 @@ fun main() {
     AppPaths.cacheDir.mkdirs()
     Log.i(
         "Desktop",
-        "CloudStream desktop start version=1.0.4 dataDir=" + AppPaths.roamingDir.absolutePath +
+        "CloudStream desktop start version=1.0.5 dataDir=" + AppPaths.roamingDir.absolutePath +
+            " prefsFile=" + AppPaths.preferencesFile.absolutePath +
             " logsDir=" + AppPaths.logsDir.absolutePath +
             " appdataEnv=" + (System.getenv("APPDATA") ?: "<null>") +
             " localAppdataEnv=" + (System.getenv("LOCALAPPDATA") ?: "<null>")

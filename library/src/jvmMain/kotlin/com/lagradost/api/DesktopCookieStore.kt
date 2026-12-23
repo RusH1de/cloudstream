@@ -1,18 +1,31 @@
 package com.lagradost.api
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import java.io.File
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Cookie store persisten desktop (2b): plain JSON di %APPDATA%\CloudStreamDesktop
- * (enkripsi DPAPI tunda tahap 3). Kunci domain|nama, nilai "value|expiresEpochMs|path".
- * Jar ini fondasi; pemasangan ke client nicehttp + cookie Cloudflare WebView2 = 2f.
+ * (enkripsi DPAPI tunda tahap 3). Format typed per entry:
+ * { "domain|nama": { "value": "...", "expiresEpochMs": 0, "path": "/" } }
+ * di-parse pakai kotlinx.serialization, bukan regex manual. Format lama
+ * "value|expires|path" dimigrasi saat load. UTF-8 eksplisit, BOM ditoleransi,
+ * file kosong = kosong. Jar ini fondasi; pemasangan ke client nicehttp +
+ * cookie Cloudflare WebView2 = 2f.
  */
 internal class DesktopCookieStore(private val file: File) {
 
     data class Entry(val domain: String, val name: String, val value: String,
                      val expiresEpochMs: Long, val path: String)
 
+    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
     private val cookies = ConcurrentHashMap<String, Entry>()
     // Single-writer: saveFromResponse jalan di network thread, anti race antar request.
     private val writer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
@@ -50,36 +63,52 @@ internal class DesktopCookieStore(private val file: File) {
     private fun load() {
         try {
             if (!file.exists()) return
-            val regex = Regex("\"((?:\\.|[^\"\\])*)\"\\s*:\\s*\"((?:\\.|[^\"\\])*)\"")
+            val bytes = file.readBytes()
+            if (bytes.isEmpty()) return
+            val text = String(bytes, StandardCharsets.UTF_8).removePrefix("\uFEFF")
+            if (text.isBlank()) return
+            val root = json.parseToJsonElement(text) as? JsonObject ?: return
             val now = System.currentTimeMillis()
-            regex.findAll(file.readText()).forEach { m ->
-                val k = unescape(m.groupValues[1]); val v = unescape(m.groupValues[2])
-                val kp = k.split("|", limit = 2); val vp = v.split("|")
-                if (kp.size == 2 && vp.size >= 3) {
-                    val exp = vp[1].toLongOrNull() ?: 0L
-                    if (exp == 0L || exp > now) {
-                        cookies[k] = Entry(kp[0], kp[1], vp[0], exp, vp[2])
+            for ((k, element) in root) {
+                val kp = k.split("|", limit = 2)
+                if (kp.size != 2) continue
+                val entry: Entry? = when (element) {
+                    is JsonObject -> {
+                        val value = (element["value"] as? JsonPrimitive)?.contentOrNull
+                        val exp = (element["expiresEpochMs"] as? JsonPrimitive)?.longOrNull ?: 0L
+                        val path = (element["path"] as? JsonPrimitive)?.contentOrNull ?: "/"
+                        value?.let { Entry(kp[0], kp[1], it, exp, path) }
                     }
+                    is JsonPrimitive -> {
+                        // Migrasi format lama "value|expiresEpochMs|path".
+                        val vp = element.contentOrNull?.split("|") ?: continue
+                        if (vp.size >= 3) Entry(kp[0], kp[1], vp[0], vp[1].toLongOrNull() ?: 0L, vp[2]) else null
+                    }
+                    else -> null
+                }
+                if (entry != null && (entry.expiresEpochMs == 0L || entry.expiresEpochMs > now)) {
+                    cookies[k] = entry
                 }
             }
-        } catch (_: Exception) { cookies.clear() }
+        } catch (e: Exception) {
+            cookies.clear()
+            try { Log.e("DesktopCookies", "load failed path=" + file.absolutePath + " error=" + e.javaClass.simpleName) } catch (_: Exception) {}
+        }
     }
 
     @Synchronized
     private fun save() {
         try {
             file.parentFile?.mkdirs()
-            val sb = StringBuilder("{\n")
-            val entries = cookies.entries.sortedBy { it.key }
-            entries.forEachIndexed { idx, (k, e) ->
-                val v = "${e.value}|${e.expiresEpochMs}|${e.path}"
-                sb.append("  \"").append(escape(k)).append("\": \"").append(escape(v)).append("\"")
-                if (idx < entries.size - 1) sb.append(",")
-                sb.append("\n")
-            }
-            sb.append("}\n")
+            val root = JsonObject(cookies.entries.sortedBy { it.key }.associate { (k, e) ->
+                k to buildJsonObject {
+                    put("value", e.value)
+                    put("expiresEpochMs", e.expiresEpochMs)
+                    put("path", e.path)
+                }
+            })
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(sb.toString())
+            tmp.writeBytes((json.encodeToString(JsonObject.serializer(), root) + "\n").toByteArray(StandardCharsets.UTF_8))
             var moved = false
             repeat(3) { attempt ->
                 if (!moved) {
@@ -97,14 +126,8 @@ internal class DesktopCookieStore(private val file: File) {
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: Exception) { tmp.copyTo(file, overwrite = true); tmp.delete() }
             }
-        } catch (_: Exception) { /* gagal tulis cookie tidak menjatuhkan aplikasi */ }
+        } catch (e: Exception) {
+            try { Log.e("DesktopCookies", "save failed path=" + file.absolutePath + " error=" + e.javaClass.simpleName) } catch (_: Exception) {}
+        }
     }
-
-    private fun escape(s: String): String = s
-        .replace("\\", "\\\\").replace("\"", "\\\"")
-        .replace("\n", "\\n").replace("\r", "\\r")
-
-    private fun unescape(s: String): String = s
-        .replace("\\n", "\n").replace("\\r", "\r")
-        .replace("\\\"", "\"").replace("\\\\", "\\")
 }
