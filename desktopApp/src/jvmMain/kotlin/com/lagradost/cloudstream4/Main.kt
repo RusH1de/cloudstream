@@ -33,7 +33,7 @@ fun main() {
     AppPaths.cacheDir.mkdirs()
     Log.i(
         "Desktop",
-        "CloudStream desktop start version=1.0.2 dataDir=" + AppPaths.roamingDir.absolutePath +
+        "CloudStream desktop start version=1.0.3 dataDir=" + AppPaths.roamingDir.absolutePath +
             " logsDir=" + AppPaths.logsDir.absolutePath +
             " appdataEnv=" + (System.getenv("APPDATA") ?: "<null>") +
             " localAppdataEnv=" + (System.getenv("LOCALAPPDATA") ?: "<null>")
@@ -69,6 +69,8 @@ fun main() {
                         val settings = rememberAppSettings()
                         val togglePref = settings.ui.showClock
                         var checked by remember { mutableStateOf(togglePref.get()) }
+                        // Diagnostik 2b: nilai terbaca pas startup (metadata saja).
+                        remember { Log.i("Desktop", "toggle startup value=" + checked); true }
                         SwitchPreferenceWidget(
                             title = "hello", subtitle = "world", icon = painterResource(
                                 Res.drawable.preview
@@ -77,6 +79,10 @@ fun main() {
                             onCheckedChanged = {
                                 checked = it
                                 togglePref.set(it)
+                                // Tulis sinkron sekarang, jangan andalkan
+                                // debounce/flush tutup: bukti di disk seketika.
+                                flushDesktopPreferences()
+                                Log.i("Desktop", "toggle written value=" + it)
                             }
                         )
                     }

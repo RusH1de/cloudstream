@@ -72,7 +72,10 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
             val tmp = File(file.path + ".tmp")
             tmp.writeText(sb.toString())
             atomicReplace(tmp, file)
-        } catch (_: Exception) { /* gagal tulis preference tidak menjatuhkan aplikasi */ }
+        } catch (e: Exception) {
+            // Jangan diam: gagal tulis harus kelihatan di log (metadata saja).
+            try { com.lagradost.api.Log.e("DesktopPrefs", "save failed: " + e.javaClass.simpleName) } catch (_: Exception) {}
+        }
     }
 
     private fun flowFor(key: String): MutableStateFlow<String?> =

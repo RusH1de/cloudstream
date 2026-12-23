@@ -35,7 +35,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "CloudStream"
-            packageVersion = "1.0.2"
+            packageVersion = "1.0.3"
             includeAllModules = true
 
             val iconsRoot = project.file("src/desktop-icons")
