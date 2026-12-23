@@ -21,13 +21,24 @@ import com.lagradost.cloudstream4.generated.resources.default_icon
 import com.lagradost.cloudstream4.generated.resources.preview
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream4.theme.CloudStreamThemeMode
+import com.lagradost.api.Log
 import com.mihon.presentation.settings.widget.SwitchPreferenceWidget
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-fun main() = application {
+fun main() {
+    // 2b: pastikan folder prefs/cookie + logs terbentuk sejak start.
+    AppPaths.roamingDir.mkdirs()
+    AppPaths.logsDir.mkdirs()
+    Log.i("Desktop", "CloudStream desktop start")
+    application {
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = {
+            // Flush preference sebelum keluar: save ter-debounce 300ms,
+            // tanpa ini toggle yang baru diubah bisa hilang saat ditutup.
+            flushDesktopPreferences()
+            exitApplication()
+        },
         title = stringResource(Res.string.app_name),
         icon = painterResource(Res.drawable.default_icon)
     ) {
@@ -45,13 +56,21 @@ fun main() = application {
                             BlackButton("Hello in Black") {
                             }
                         }
-                        var checked by remember { mutableStateOf(false) }
+                        // Toggle stub terhubung ke preference persisten asli
+                        // (DesktopPreferenceStore JSON %APPDATA%), bukan
+                        // remember lokal: nilai bertahan sesudah restart.
+                        val settings = rememberAppSettings()
+                        val togglePref = settings.ui.showClock
+                        var checked by remember { mutableStateOf(togglePref.get()) }
                         SwitchPreferenceWidget(
                             title = "hello", subtitle = "world", icon = painterResource(
                                 Res.drawable.preview
                             ),
                             checked = checked,
-                            onCheckedChanged = { checked = !checked }
+                            onCheckedChanged = {
+                                checked = it
+                                togglePref.set(it)
+                            }
                         )
                     }
                 }
@@ -59,4 +78,5 @@ fun main() = application {
 
         }
     }
+}
 }

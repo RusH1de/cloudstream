@@ -44,6 +44,14 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
         }
     }
 
+    /** Tulis sinkron sekarang (dipanggil saat aplikasi ditutup). */
+    @Synchronized
+    fun flush() {
+        pending?.cancel(false)
+        pending = null
+        save()
+    }
+
     @Synchronized
     private fun scheduleSave() {
         pending?.cancel(false)
