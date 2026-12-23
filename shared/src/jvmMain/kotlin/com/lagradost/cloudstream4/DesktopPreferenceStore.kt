@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -62,7 +63,7 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
             sb.append("}\n")
             val tmp = File(file.path + ".tmp")
             tmp.writeText(sb.toString())
-            if (!tmp.renameTo(file)) { tmp.copyTo(file, overwrite = true); tmp.delete() }
+            atomicReplace(tmp, file)
         } catch (_: Exception) { /* gagal tulis preference tidak menjatuhkan aplikasi */ }
     }
 
@@ -136,6 +137,26 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
         } })
 
     override fun getAll(): Map<String, *> = HashMap(values)
+
+    /** Rename atomik NTFS kadang AccessDenied (antivirus/indexer): retry 3x, fallback move biasa. */
+    private fun atomicReplace(tmp: File, target: File) {
+        repeat(3) { attempt ->
+            try {
+                java.nio.file.Files.move(tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                return
+            } catch (_: Exception) {
+                if (attempt < 2) Thread.sleep(50)
+            }
+        }
+        try {
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: Exception) {
+            tmp.copyTo(target, overwrite = true); tmp.delete()
+        }
+    }
 
     private fun escape(s: String): String = s
         .replace("\\", "\\\\").replace("\"", "\\\"")
