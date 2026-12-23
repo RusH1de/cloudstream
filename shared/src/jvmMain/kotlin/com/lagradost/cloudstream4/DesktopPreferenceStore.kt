@@ -34,7 +34,7 @@ class DesktopPreferenceStore(private val file: File) : PreferenceStore {
             if (!file.exists()) return
             val text = file.readText()
             // Parser minimal objek JSON datar string->string (format kita sendiri).
-            val regex = Regex("\"((?:\\.|[^\"\\])*)\"\s*:\s*\"((?:\\.|[^\"\\])*)\"")
+            val regex = Regex("\"((?:\\.|[^\"\\])*)\"\\s*:\\s*\"((?:\\.|[^\"\\])*)\"")
             regex.findAll(text).forEach { m ->
                 values[unescape(m.groupValues[1])] = unescape(m.groupValues[2])
             }
